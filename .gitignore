@@ -1,0 +1,13 @@
+__pycache__/
+.venv/
+assets/
+runs/
+tmp/
+*.aux
+*.log
+*.out
+*.toc
+handbook/Project_Handbook.pdf
+.project3
+booking-run/
+/.env
