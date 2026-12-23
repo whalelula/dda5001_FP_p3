@@ -11,3 +11,15 @@ handbook/Project_Handbook.pdf
 .project3
 booking-run/
 /.env
+
+# Local experiment exports, logs, and LaTeX build artifacts
+exported/
+_preview/
+raw_part3-analysis.zip
+run_classroom.log
+report/*.aux
+report/*.log
+report/*.out
+report/*.fls
+report/*.fdb_latexmk
+report/*.pdf

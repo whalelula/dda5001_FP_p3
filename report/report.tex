@@ -1,0 +1,345 @@
+\documentclass[9pt,a4paper]{extarticle}
+\usepackage[margin=0.45in, top=0.38in, bottom=0.38in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage[font=scriptsize,labelfont=bf,skip=2.5pt]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{HTML}{1E3A8A}
+\definecolor{rulegray}{HTML}{CBD5E1}
+\definecolor{slatebg}{HTML}{F8FAFC}
+\definecolor{okbg}{HTML}{F3FBF6}
+\definecolor{oktitlebg}{HTML}{DCFCE7}
+\definecolor{okbd}{HTML}{15803D}
+\definecolor{errbg}{HTML}{FEF5F5}
+\definecolor{errtitlebg}{HTML}{FEE2E2}
+\definecolor{errbd}{HTML}{B91C1C}
+\definecolor{bluebg}{HTML}{EFF6FF}
+\definecolor{bluetitlebg}{HTML}{DBEAFE}
+\definecolor{bluebd}{HTML}{1D4ED8}
+
+\tcbset{
+  boxsep=2.0pt, left=4.2pt, right=4.2pt, top=2.2pt, bottom=2.2pt,
+  toprule=0.6pt, bottomrule=0.6pt, leftrule=0.6pt, rightrule=0.6pt,
+  titlerule=0.4pt, toptitle=1.8pt, bottomtitle=1.8pt, arc=2pt,
+  fonttitle=\scriptsize\bfseries, fontupper=\scriptsize,
+  valign=top, before upper=\raggedright
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{1.8pt}
+\setlength{\intextsep}{3.0pt plus 0.6pt minus 0.6pt}
+\setlength{\textfloatsep}{3.6pt plus 0.6pt minus 0.6pt}
+\titlespacing*{\section}{0pt}{4.2pt}{1.3pt}
+\titlespacing*{\subsection}{0pt}{3.2pt}{1.0pt}
+\titleformat{\section}{\small\bfseries}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\footnotesize\bfseries}{\thesubsection}{0.5em}{}
+\renewcommand{\baselinestretch}{0.95}
+\renewcommand{\arraystretch}{1.04}
+
+\begin{document}
+
+% ---- Header ----
+\begin{center}
+  {\large\bfseries DDA5001 Final Project (Part III): Reasoning and GRPO}\\[2pt]
+  {\footnotesize Lu Wang \;\textbar\; Xinyu Xie \qquad\textbullet\qquad School of Data Science, CUHK-Shenzhen}
+\end{center}
+\vspace{-4pt}
+{\color{rulegray}\hrule height 0.6pt}
+\vspace{3pt}
+
+This report evaluates Group Relative Policy Optimization (GRPO)~\cite{shao2024deepseekmath} on \texttt{Qwen3-4B-Instruct-2507} using a rank-16 LoRA adapter ($\alpha=32$, $\text{lr}=3\times10^{-6}$, $\beta_{\mathrm{KL}}=10^{-3}$) trained for one epoch over 128 DeepScaleR prompts ($G=4$ rollouts/group, 3,072-token cap) and tested with 8 draws ($T=0.6$, top-$p=0.95$, 4,096-token limit) on MATH-500 ($n=500$) and pooled AIME 2024--2026 ($n=90$) against the paired baseline and five independent baseline inference runs. Three conclusions stand out: (1) nearly half of training groups ($46.88\%$) are reward-uniform and contribute zero policy-gradient signal, with all-wrong groups being the slowest and least informative; (2) slight paired $\text{pass@1}$ gains ($+0.30$~pp MATH-500; $+0.42$~pp AIME) sit inside five-run baseline sampling variance, while $\text{pass@8}$ is strictly unchanged ($0.00$~pp) with symmetric flips; and (3) single-draw GRPO reduces generation tokens by $\sim 8\times$ versus 8-draw baseline inference but forfeits $5.95$--$15.70$~pp of accuracy and requires large workloads to amortize training time.
+
+% =========================================================================
+% SECTION 1: Q1
+% =========================================================================
+\section{Training Signal and Uniform Groups}
+For each prompt $q$, GRPO samples $G=4$ responses with binary verifier rewards $r_i \in \{0,1\}$ and computes group-normalized relative advantages $A_i = (r_i - \bar{r}) / (\operatorname{std}(r) + \varepsilon)$, where $\bar{r} = \frac{1}{G}\sum_{j=1}^G r_j$ (Eq.~1). When all $G$ responses receive the same reward ($r_1=\cdots=r_G$), the numerator $r_i - \bar{r}$ vanishes identically, forcing $A_i = 0$ and zero policy-gradient loss; only the weak KL penalty ($\beta_{\mathrm{KL}}=10^{-3}$) yields a residual gradient norm ($\sim 10^{-5}$).
+
+\begin{table}[ht]
+\centering
+\caption{Breakdown of the 128 GRPO training groups ($G=4$, 512 rollouts) from \texttt{analysis.json} and \texttt{run/train/train.log}. ``All-4 at Cap'' counts groups in which all four rollouts reached the 3,072-token training limit.}
+\label{tab:train_groups}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Group Type} & \textbf{Steps} & \textbf{Share (\%)} & \textbf{Mean Len (tok)} & \textbf{All-4 at Cap} & \textbf{Mean $|\mathcal{L}_{\mathrm{pg}}|$} & \textbf{Mean $\|\nabla\|_2$} & \textbf{Mean Step (s)} & \textbf{Total Step (s)} \\
+\midrule
+Mixed ($0 < c < 4$) & 68 & 53.12 & 2,596.8 & 3 / 68 (4.4\%) & 0.08054 & 0.12030 & 92.8 & 6,309 (58.6\%) \\
+All-correct ($c=4$) & 43 & 33.59 & 1,486.7 & 0 / 43 (0.0\%) & 0.00000 & 0.00004 & 65.3 & 2,809 (26.1\%) \\
+All-wrong ($c=0$)   & 17 & 13.28 & 2,928.4 & 12 / 17 (70.6\%) & 0.00000 & 0.00002 & \textbf{97.1} & 1,651 (15.3\%) \\
+\midrule
+\textbf{All Steps}  & \textbf{128} & \textbf{100.00} & \textbf{2,267.8} & \textbf{15 / 128 (11.7\%)} & \textbf{0.04279} & \textbf{0.06393} & \textbf{84.1} & \textbf{10,769 (100\%)} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{../exported/figures/fig_training_signal.pdf}
+\caption{GRPO training signal over 128 steps. (a) Group proportions versus mean step time and response length: all-wrong groups are the slowest (97.1~s, 2,928~tok) despite zero policy-gradient contribution. (b) Per-step actor gradient norm confirms that only mixed groups (blue) drive non-trivial policy updates, whereas uniform groups (green/red) remain near zero.}
+\label{fig:train_signal}
+\end{figure}
+
+Table~\ref{tab:train_groups} and Figure~\ref{fig:train_signal} show that \textbf{68 groups ($53.12\%$)} are \textit{mixed} ($19$ with $1/4$, $23$ with $2/4$, and $26$ with $3/4$ correct), \textbf{43 ($33.59\%$)} are \textit{all-correct}, and \textbf{17 ($13.28\%$)} are \textit{all-wrong}. Consequently, \textbf{60 uniform groups ($46.88\%$)} consume $4,460\text{ s}$ ($41.4\%$ of step time) with zero policy-gradient loss and gradient norms three to four orders of magnitude below mixed groups ($2\text{--}4\times10^{-5}$ vs.\ $0.1203$).
+
+\textbf{Trajectory inspection (mixed vs.\ uniform).}
+\textit{Mixed group (Step~4, ID \texttt{dsr-7181}, ref \texttt{390}):} counting non-degenerate triangles on 15 points along the sides of $\triangle ABC$ produced rewards $[1,1,0,0]$ ($\bar{r}=0.5$, $\operatorname{std}=0.5$), generating strong contrastive advantages $A\approx[+1,+1,-1,-1]$ and $\|\nabla\|_2=0.2773$ in $33.0\text{ s}$ (723~tok mean). Rollouts~1--2 correctly subtracted $\binom{5}{3}+\binom{6}{3}+\binom{7}{3}=65$ from $\binom{15}{3}=455$ to obtain $390$, whereas Rollouts~3--4 miscounted vertices per side ($455-34=421$ and $455-111=344$), supplying clean contrast between valid and erroneous counting (Appendix Figure~\ref{fig:app_cases}).
+\textit{Uniform groups:} at \textit{Step~1} (ID \texttt{dsr-7362}, ref \texttt{881}), all four rollouts solved the logarithmic system ($[1,1,1,1]$, 1,049~tok, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2=0$). At \textit{Step~3} (ID \texttt{dsr-6081}, ref \texttt{1331 and 1728}), all four rollouts hit the 3,072-token cap mid-enumeration ($[0,0,0,0]$, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2=1.6\times10^{-5}$, $95.7\text{ s}$); Rollout~4 even derived $1728$ before cutoff. Uniform failure also occurs without truncation: at \textit{Step~16} (ID \texttt{dsr-501}, ref \texttt{26.9}), all four finished solutions misattributed the initial 6-gallon fill to fuel burned, yielding $22.6$ or $47.8$ ($[0,0,0,0]$, $\|\nabla\|_2=3.3\times10^{-5}$).
+
+\textbf{Are the hardest questions always most useful for GRPO?}
+No. Under $G=4$ and a 3,072-token cap, the hardest questions frequently collapse into the all-wrong regime ($13.28\%$), where $12/17$ groups ($70.6\%$) have all four rollouts truncated at 3,072 tokens. Such prompts produce $A_i=0$ while incurring the highest compute cost per step ($97.1\text{ s}$ vs.\ $65.3\text{ s}$ for all-correct). GRPO extracts the highest gradient utility per GPU-second from \textit{intermediate-difficulty} prompts whose success probability $p(q)\in(0,1)$ within the token cap maximizes reward variance $p(1-p)$.
+
+% =========================================================================
+% SECTION 2: Q2
+% =========================================================================
+\section{Pass@k, Coverage Transitions, and Sampling Variability}
+Table~\ref{tab:eval_summary} and Figure~\ref{fig:eval_tradeoff}(a--b) report unbiased $\text{pass@1}$, $\text{pass@4}$, and $\text{pass@8}$ (8 draws, 4,096-token limit) for the paired \texttt{original} and \texttt{grpo} checkpoints alongside the five independent untrained baseline inference runs.
+
+\begin{table}[ht]
+\centering
+\caption{Unbiased $\text{pass@k}$ (\%) on MATH-500 ($n=500$) and pooled AIME 2024--2026 ($n=90$), five-run \texttt{original} baseline mean $\pm$ SD (and min--max range), and observed 8-draw coverage transitions between paired \texttt{original} and \texttt{grpo} runs.}
+\label{tab:eval_summary}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{llcccccl}
+\toprule
+\textbf{Benchmark} & \textbf{Metric} & \textbf{Orig (s=42)} & \textbf{GRPO (s=42)} & \textbf{$\Delta$ (pp)} & \textbf{Orig 5-Run Mean $\pm$ SD} & \textbf{Orig 5-Run Range} & \textbf{8-Draw Coverage Transitions} \\
+\midrule
+MATH-500 & pass@1 & 87.15 & 87.45 & $+0.30$ & $87.40 \pm 0.25$ & $[87.15,\, 87.80]$ & Retained: 461 (35$\uparrow$, 394=, 32$\downarrow$) \\
+($n=500$) & pass@4 & 91.94 & 92.32 & $+0.38$ & $92.32 \pm 0.36$ & $[91.94,\, 92.80]$ & \textbf{Gained: 6} \;\textbar\; \textbf{Lost: 6} \\
+         & pass@8 & 93.40 & 93.40 & $\phantom{+}0.00$ & $93.76 \pm 0.41$ & $[93.40,\, 94.20]$ & Neither: 27 \; (net $\Delta = 0$) \\
+\midrule
+Pooled AIME & pass@1 & 29.44 & 29.86 & $+0.42$ & $30.50 \pm 0.75$ & $[29.44,\, 31.53]$ & Retained: 37 (10$\uparrow$, 18=, 9$\downarrow$) \\
+($n=90$)    & pass@4 & 41.11 & 41.59 & $+0.48$ & $41.36 \pm 0.85$ & $[40.17,\, 42.25]$ & \textbf{Gained: 4} \;\textbar\; \textbf{Lost: 4} \\
+            & pass@8 & 45.56 & 45.56 & $\phantom{+}0.00$ & $45.78 \pm 0.93$ & $[44.44,\, 46.67]$ & Neither: 45 \; (net $\Delta = 0$) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.98\textwidth]{../exported/figures/fig_eval_tradeoff.pdf}
+\caption{(a--b) Paired \texttt{original} vs.\ \texttt{grpo} $\text{pass@k}$ over the five-run \texttt{original} min--max band and mean $\pm$ SD: every GRPO metric lies inside baseline sampling noise. (c) Total compute hours vs.\ workload size $N$, indicating break-even thresholds where single-draw GRPO plus 3.04~h training becomes faster than 8-draw baseline sampling.}
+\label{fig:eval_tradeoff}
+\end{figure}
+
+\textbf{Paired differences vs.\ sampling and training variability.}
+Against paired \texttt{original} (seed~42), \texttt{grpo} shows modest gains at $\text{pass@1}$ ($+0.30$~pp MATH-500, $+0.42$~pp AIME) and $\text{pass@4}$ ($+0.38$~pp, $+0.48$~pp) with zero net change at $\text{pass@8}$ ($0.00$~pp). However, seed~42 sits at the low end of the five untrained baseline runs on both datasets; every \texttt{grpo} score falls strictly inside the five-run \texttt{original} min--max range and near or below the untrained mean (AIME \texttt{grpo} $\text{pass@1}=29.86\%$ vs.\ five-run mean $30.50\pm0.75\%$). Coverage turnover is perfectly balanced (\textbf{6 gained vs.\ 6 lost} on MATH-500; \textbf{4 gained vs.\ 4 lost} on AIME), and draw-count shifts among retained questions are nearly symmetric (Appendix Figure~\ref{fig:appendix_shifts}(a)). Crucially, the five baseline runs measure only \textit{inference sampling variability} for a fixed checkpoint; estimating \textit{training run-to-run variability} requires repeating independent GRPO training runs across multiple random seeds.
+
+\textbf{Solution-step audit of flipped questions.}
+Inspecting trajectories before crediting improved reasoning shows that apparent coverage flips stem primarily from truncation boundaries and stochastic draw variance (full excerpts in Appendix Figure~\ref{fig:app_cases}):
+(1) On AIME gained item \texttt{aime24/74} (ref \texttt{480}; \texttt{original} $0/8 \to$ \texttt{grpo} $2/8$), \texttt{original} \texttt{draw=4} (4,096~tok, truncated) already derived the exact limit $BD^2=\frac{44}{5}x^2-96 \to 576-96=480$ lines before boxing \texttt{480}, whereas \texttt{grpo} \texttt{draw=4} (3,833~tok, stopped) finished the same derivation slightly earlier. Meanwhile, \texttt{grpo} \texttt{draw=7} was marked correct despite flawed reasoning: it misstated $BD^2\equiv 480$ as constant for all rhombi, emitted \texttt{\textbackslash boxed\{480\}} mid-trace, and looped until truncation. Untrained seeds \texttt{original-43} and \texttt{46} already solved \texttt{aime24/74} ($1/8$ each).
+(2) On MATH-500's largest gained item \texttt{test/intermediate\_algebra/582.json} (ref \texttt{850}; $0/8 \to 4/8$), all 8 \texttt{original} draws truncated at 4,096~tok---with \texttt{draw=1} already proving the symmetric cosine cancellation $\sum_{k=0}^4 \cos\frac{(2k+1)\pi}{10}=0$ just before cutoff---while \texttt{grpo} \texttt{draw=1} finished the identical sum in 3,643~tok; all four other untrained seeds (\texttt{original-43}--\texttt{46}) solved this problem ($1\text{--}3/8$).
+(3) On MATH-500 lost item \texttt{test/intermediate\_algebra/955.json} (ref \texttt{17}; $2/8 \to 0/8$), both passing \texttt{original} draws (\texttt{draw=1, 3}) actually truncated at 4,096~tok after recalling $8x^2-8x+1$ and boxing \texttt{17} mid-proof.
+
+\textbf{Relation to Yue et al.~\cite{yue2025does}.}
+Yue et al.~\cite{yue2025does} observe that RLVR mostly concentrates probability mass onto already reachable reasoning paths---raising small-$k$ $\text{pass@k}$ without expanding the base model's large-$k$ frontier. Within this experiment's scope (128 prompts, 1 epoch yielding only 68 effective gradient steps, $k=8$ draws, and a 4,096-token cap where $67.6\%$--$68.5\%$ of AIME rollouts truncate; Appendix Figure~\ref{fig:appendix_shifts}(b)), the zero $\text{pass@8}$ shift and base-solvable ``gained'' cases are fully consistent with boundary preservation. Because the single-epoch budget is too brief to lift $\text{pass@1}$ cleanly above baseline noise, more pronounced small-$k$ sharpening may still require multi-epoch training, larger $G$, or higher output budgets.
+
+% =========================================================================
+% SECTION 3: Q3
+% =========================================================================
+\section{Inference Cost, Workload Trade-Off, and Response Selection}
+Table~\ref{tab:cost} compares 8-draw untrained inference (\texttt{original\_k8}, $\text{pass@8}$) against single-draw GRPO inference (\texttt{grpo\_k1}, $\text{pass@1}$), using Eq.~(3) unbiased pass rates from all 8 draws and measured tokens/times from all 8 \texttt{original} draws versus \texttt{grpo} \texttt{draw=0}. One-time GRPO training took \textbf{10,958~s (3.04~h)} on an RTX~4080~SUPER~32GB. Because the shared \texttt{original} baseline ran on a faster RTX~5090~D~v2 ($2,632$ vs.\ $1,683\text{ tok/s}$ on MATH-500; $1,632$ vs.\ $975\text{ tok/s}$ on AIME), hardware-agnostic \textbf{token ratios} ($8.15\times$ and $7.92\times$) complement measured wall-time ratios ($5.18\times$ and $4.75\times$; $\sim 8.0\times$ when normalized to identical hardware).
+
+\begin{table}[ht]
+\centering
+\caption{Quality and cost comparison between \texttt{original} ($k=8$) and \texttt{grpo} ($k=1$, \texttt{draw=0}). One-time GRPO training took 10,958~s (3.04~h). Measured wall times reflect RTX~5090~D~v2 (\texttt{original}) vs.\ RTX~4080~SUPER (\texttt{grpo}); token ratios are hardware-agnostic.}
+\label{tab:cost}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{llcccccc}
+\toprule
+\textbf{Benchmark} & \textbf{Setting} & \textbf{Pass Rate (\%)} & \textbf{Total Tokens} & \textbf{Tok / Q} & \textbf{Gen Time (s)} & \textbf{Time / Q (s)} & \textbf{Reduction (Orig / GRPO)} \\
+\midrule
+MATH-500 ($n=500$) & \texttt{original\_k8} (pass@8) & \textbf{93.40} & 5,116,534 & 10,233.1 & 1,943.78 & 3.89 & --- \\
+                   & \texttt{grpo\_k1} (pass@1)     & 87.45 ($-5.95$~pp) & \textbf{628,046} & \textbf{1,256.1} & \textbf{375.20} & \textbf{0.75} & \textbf{8.15$\times$} tok \;\textbar\; \textbf{5.18$\times$} wall \\
+\midrule
+Pooled AIME ($n=90$) & \texttt{original\_k8} (pass@8) & \textbf{45.56} & 2,537,497 & 28,194.4 & 1,554.78 & 17.28 & --- \\
+                     & \texttt{grpo\_k1} (pass@1)     & 29.86 ($-15.70$~pp) & \textbf{320,527} & \textbf{3,561.4} & \textbf{327.28} & \textbf{3.64} & \textbf{7.92$\times$} tok \;\textbar\; \textbf{4.75$\times$} wall \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Small vs.\ large workloads.}
+In Figure~\ref{fig:eval_tradeoff}(c), for \textit{small workloads} (tens to hundreds of prompts), the $3.04\text{ h}$ upfront training cost cannot be amortized, so \texttt{original\_k8} is both faster overall and markedly more accurate ($+5.95$~pp MATH-500, $+15.70$~pp AIME). Total compute crosses over at $N\approx 3,493$ questions on MATH-500 ($\approx 2,056$ on matched hardware) and $N\approx 803$ on AIME ($\approx 433$ on matched hardware), beyond which \texttt{grpo\_k1} saves $\sim 8\times$ per-query tokens, latency, and KV-cache footprint. Crucially, this crossover compares \textit{unequal quality}: brief single-epoch GRPO did not compress $k=8$ performance into $k=1$, so high-accuracy or low-volume tasks favor multi-draw test-time scaling, whereas latency-constrained, high-volume services favor $k=1$ (or small $k$).
+
+\textbf{Reference-free response selection.}
+Since $\text{pass@8}$ is an oracle upper bound requiring reference answers, deploying multi-draw sampling ($k>1$) without labels requires an automated selector: (1) \textbf{Majority voting / self-consistency}, canonicalizing final answers (e.g., via symbolic equivalence) and choosing the modal or log-probability-weighted consensus; (2) \textbf{Verifier reranking}, scoring full solutions with an Outcome Reward Model (ORM) or step-level Process Reward Model (PRM) for best-of-$k$ selection or PRM-weighted voting; and (3) \textbf{Self-verification and tool checking}, prompting the model to critique candidate derivations or executing Python/SymPy checks to filter algebraically inconsistent traces.
+
+% =========================================================================
+% SECTION 4: DIFFICULTIES & CONTRIBUTIONS
+% =========================================================================
+\section{Implementation Challenges and Group Contributions}
+\textbf{Difficulties and resolutions.} Three main challenges were addressed: (1) reproducing the pinned \texttt{verl}/\texttt{vLLM}/\texttt{torch+cu130} stack and 4B weights on a rented 32~GB RTX~4080~SUPER required mirroring lockfile URLs while preserving original SHA-256 package hashes and verifying exact weight parity with the pinned HuggingFace revision; (2) cross-GPU timing differences between the classroom RTX~5090~D~v2 baseline and cloud RTX~4080~SUPER GRPO run were handled by reporting hardware-agnostic token ratios alongside measured and throughput-normalized times; and (3) avoiding over-attribution of truncation noise required direct trajectory inspection and verifying that \texttt{verl}'s logged \texttt{clip\_ratio} differed from true 3,072-token cap hits.
+
+\textbf{Group contributions.} Lu Wang implemented \texttt{exercises.py}, provisioned the GPU environment, executed GRPO training/evaluation, and performed statistical and trajectory analyses; Xinyu Xie verified numerical outputs, synthesized the literature comparison, and drafted and finalized the report.
+
+% =========================================================================
+% REFERENCES & APPENDIX (STRICTLY <= 2 PAGES)
+% =========================================================================
+\clearpage
+\begingroup
+\renewcommand{\section}[2]{\subsection*{#2}}
+\footnotesize
+\begin{thebibliography}{9}
+\setlength{\itemsep}{1.2pt}
+\bibitem{shao2024deepseekmath}
+Z.~Shao, P.~Wang, Q.~Zhu, R.~Xu, J.~Song, X.~Bi, H.~Zhang, M.~Zhang, Y.~K.~Li, Y.~Wu, and D.~Guo.
+\newblock DeepSeekMath: Pushing the limits of mathematical reasoning in open language models.
+\newblock \textit{arXiv preprint arXiv:2402.03300}, 2024.
+
+\bibitem{yue2025does}
+Y.~Yue, Z.~Chen, R.~Lu, A.~Zhao, Z.~Wang, Y.~Song, and G.~Huang.
+\newblock Does reinforcement learning really incentivize reasoning capacity in LLMs beyond the base model?
+\newblock \textit{arXiv preprint arXiv:2504.13837}, 2025.
+
+\bibitem{qwen2025qwen3}
+Qwen Team.
+\newblock Qwen3 Technical Report.
+\newblock \textit{arXiv preprint arXiv:2505.09388}, 2025.
+
+\bibitem{deepscaler2025}
+M.~Luo, S.~Tan, J.~Wong, X.~Shi, W.~Y.~Tang, M.~Roongta, C.~Cai, J.~Luo, T.~Zhang, L.~E.~Li, R.~A.~Popa, and I.~Stoica.
+\newblock DeepScaleR: Surpassing O1-Preview with a 1.5B model by scaling RL.
+\newblock Notion Blog, 2025.
+
+\bibitem{hendrycks2021math}
+D.~Hendrycks, C.~Burns, S.~Kadavath, A.~Arora, S.~Basart, E.~Tang, D.~Song, and J.~Steinhardt.
+\newblock Measuring mathematical problem solving with the MATH dataset.
+\newblock In \textit{NeurIPS Datasets and Benchmarks}, 2021.
+\end{thebibliography}
+\endgroup
+
+\vspace{3pt}
+{\color{rulegray}\hrule height 0.5pt}
+\vspace{3pt}
+
+\appendix
+\renewcommand{\thefigure}{A\arabic{figure}}
+\renewcommand{\thetable}{A\arabic{table}}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\section*{Appendix A: Inspected Training and Evaluation Trajectories}
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app1, colback=okbg, colframe=okbd, colbacktitle=oktitlebg, coltitle=okbd!80!black, title={Training Mixed Group: Step 4 (\texttt{dsr-7181}, ref \texttt{390})}]
+\textbf{Prompt:} 15 points on $\triangle ABC$: 3 vertices plus 3, 4, 5 interior points on $\overline{AB}, \overline{BC}, \overline{CA}$. Count positive-area triangles.\\[1.5pt]
+\textbf{Rewards:} $[1, 1, 0, 0] \;\Rightarrow\; A \approx [+1, +1, -1, -1]$, $\|\nabla\|_2 = 0.2773$, 33.0~s.\\
+\textbf{Rollouts 1--2 (correct):} Points per side are $5, 6, 7$; subtracts $\binom{5}{3}+\binom{6}{3}+\binom{7}{3}=65$ from $\binom{15}{3}=455 \Rightarrow \boxed{390}$.\\
+\textbf{Rollout 3 (wrong):} Counts only $1+3=4$, $1+4=5$, $1+5=6$ points per side $\Rightarrow 455-34 = \boxed{421}$.\\
+\textbf{Rollout 4 (wrong):} Adds all 3 vertices to every side ($6, 7, 8$) $\Rightarrow 455-111 = \boxed{344}$.
+\end{tcolorbox}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app1, colback=errbg, colframe=errbd, colbacktitle=errtitlebg, coltitle=errbd!85!black, title={Training Uniform All-Wrong: Step 3 (\texttt{dsr-6081}, ref \texttt{1331 and 1728})}]
+\textbf{Prompt:} Find all positive perfect cubes not divisible by 10 whose prefix after erasing the last three digits is also a perfect cube.\\[1.5pt]
+\textbf{Rewards:} $[0, 0, 0, 0] \;\Rightarrow\; A = [0, 0, 0, 0]$, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2 = 1.6\times10^{-5}$, 95.7~s.\\
+\textbf{Failure Mode:} All 4 rollouts hit the \textbf{3,072-token cap} mid-enumeration.\\
+\textbf{Rollout 2:} Stuck testing $b=8$ ($80^3=512000$) when cut off.\\
+\textbf{Rollout 4:} Correctly verified $1728$ ($\lfloor 1728/1000\rfloor=1^3$) but timed out while testing $k=3$ before summarizing both solutions.
+\end{tcolorbox}
+\end{minipage}
+\vspace{3pt}
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app1b, colback=slatebg, colframe=okbd!75!black, colbacktitle=oktitlebg!70, coltitle=okbd!85!black, title={Training Uniform All-Correct: Step 1 (\texttt{dsr-7362}, ref \texttt{881})}]
+\textbf{Prompt:} Positive $b\ne 1, n$ satisfy $\sqrt{\log_b n}=\log_b\sqrt{n}$ and $b\log_b n=\log_b(bn)$. Write $n=j/k$ in lowest terms; find $j+k$.\\[1.5pt]
+\textbf{Rewards:} $[1, 1, 1, 1] \;\Rightarrow\; A = [0,0,0,0]$, $\mathcal{L}_{\mathrm{pg}}=0$, $\mathcal{L}_{\mathrm{KL}}=0$, $\|\nabla\|_2=0$, 64.9~s.\\
+\textbf{Rollouts 1--4:} All four deduce $\log_b n = 4$, $b=5/4$, $n=(5/4)^4=625/256 \Rightarrow j+k=\boxed{881}$ (mean 1,049~tok).
+\end{tcolorbox}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app1b, colback=errbg!65, colframe=errbd!80!black, colbacktitle=errtitlebg!80, coltitle=errbd!85!black, title={Training Conceptual All-Wrong: Step 16 (\texttt{dsr-501}, ref \texttt{26.9})}]
+\textbf{Prompt:} Trip odometer starts at 56,200 (filled 6 gal), mid-trip 56,560 (+12 gal), end 57,060 (+20 gal). Find average mpg.\\[1.5pt]
+\textbf{Rewards:} $[0, 0, 0, 0] \;\Rightarrow\; A = [0,0,0,0]$, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2=3.3\times10^{-5}$, 67.3~s.\\
+\textbf{Failure Mode (non-truncated, 1,127~tok mean):} Rollouts 1--3 include the initial 6~gal fill ($860/38=\boxed{22.6}$); Rollout~4 divides by $6+12$ ($\boxed{47.8}$); none compute $860/(12+20)=26.9$.
+\end{tcolorbox}
+\end{minipage}
+\vspace{3pt}
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app2, colback=bluebg, colframe=bluebd, colbacktitle=bluetitlebg, coltitle=bluebd!85!black, title={Eval Gained: \texttt{aime24/74} (ref \texttt{480}; Orig $0/8 \to$ GRPO $2/8$)}]
+\textbf{Original \texttt{draw=4} (wrong, 4,096 tok, \texttt{length}):} Correctly derives $BD^2 = \frac{44}{5}x^2-96$ with $x^2 > \frac{720}{11}$ and evaluates $\lim BD^2 = 576 - 96 = 480$, but hits the 4,096-token limit lines before boxing \texttt{480}.\\
+\textbf{GRPO \texttt{draw=4} (correct, 3,833 tok, \texttt{stop}):} Same derivation ($u=\frac{720}{11}, v=\frac{600}{11} \Rightarrow BD^2>480$), finishes within budget with $\boxed{480}$.\\
+\textbf{GRPO \texttt{draw=7} (correct, 4,096 tok, \texttt{length}):} Misstates ``for every rhombus $BD^2=480$'', boxes \texttt{480} mid-trace, then loops over open-interval semantics until truncation. \textit{Untrained \texttt{orig-43/46} both solved this item.}
+\end{tcolorbox}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.492\textwidth}
+\begin{tcolorbox}[equal height group=app2, colback=slatebg, colframe=rulegray!90!black, colbacktitle=rulegray!45, coltitle=black, title={Eval Flips: \texttt{math500/582} (Gained) \& \texttt{math500/955} (Lost)}]
+\textbf{\texttt{test/intermediate\_algebra/582.json} (ref \texttt{850}, $0/8 \to 4/8$):} All 8 \texttt{original} draws truncated at 4,096~tok; \texttt{orig draw=1} already proved symmetric cosine cancellation before cutoff. \texttt{grpo draw=1} completed the identical sum in 3,643~tok ($\boxed{850}$). Untrained seeds 43--46 all solved it ($1\text{--}3/8$).\\[2pt]
+\textbf{\texttt{test/intermediate\_algebra/955.json} (ref \texttt{17}, $2/8 \to 0/8$):} Both \texttt{original} passes (\texttt{draw=1, 3}) recalled the known Olympiad bound $f(x)=8x^2-8x+1$, wrote $\boxed{17}$ mid-trace, and then truncated at 4,096~tok while attempting an unfinished proof.
+\end{tcolorbox}
+\end{minipage}
+\caption{Side-by-side excerpts of inspected training groups (top and middle) and evaluation coverage flips (bottom).}
+\label{fig:app_cases}
+\end{figure}
+
+\clearpage
+\section*{Appendix B: Supplementary Breakdown, Draw Shifts, and Experimental Setup}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.96\textwidth]{../exported/figures/fig_appendix_shifts.pdf}
+\caption{Supplementary evaluation diagnostics. (a) Non-zero per-question shifts in passing draws ($c_{\mathrm{grpo}}-c_{\mathrm{orig}}$) are nearly symmetric around zero on both benchmarks (421 MATH-500 and 63 AIME items unchanged). (b) Rollout truncation rates at the 4,096-token limit exceed $60\%$ across all three AIME years ($67.6\%$ original vs.\ $68.5\%$ GRPO pooled).}
+\label{fig:appendix_shifts}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Per-benchmark and per-year AIME breakdown (8 draws, 4,096-token limit). Wall-clock time reflects RTX~5090~D~v2 (\texttt{original}) vs.\ RTX~4080~SUPER~32GB (\texttt{grpo}).}
+\label{tab:per_bm}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{llccccccc}
+\toprule
+\textbf{Split} & \textbf{Arm} & \textbf{pass@1 (\%)} & \textbf{pass@4 (\%)} & \textbf{pass@8 (\%)} & \textbf{Mean Tok} & \textbf{Truncated (\%)} & \textbf{8-Draw Time (s)} & \textbf{Throughput (tok/s)} \\
+\midrule
+MATH-500 ($n=500$) & Original & 87.15 & 91.94 & 93.40 & 1,279.1 & 449 / 4,000 (11.2) & 1,943.8 & 2,632.3 \\
+                   & GRPO     & 87.45 & 92.32 & 93.40 & 1,261.5 & 433 / 4,000 (10.8) & 2,998.3 & 1,682.9 \\
+\midrule
+AIME 2024 ($n=30$) & Original & 26.67 & 36.81 & 40.00 & 3,589.4 & 177 / 240 (73.8) & 533.6 & 1,614.5 \\
+                   & GRPO     & 27.92 & 39.24 & 43.33 & 3,573.9 & 175 / 240 (72.9) & 868.8 & \phantom{0,}987.3 \\
+AIME 2025 ($n=30$) & Original & 27.08 & 37.33 & 43.33 & 3,528.2 & 166 / 240 (69.2) & 539.9 & 1,568.4 \\
+                   & GRPO     & 27.92 & 36.67 & 40.00 & 3,525.2 & 169 / 240 (70.4) & 891.5 & \phantom{0,}949.0 \\
+AIME 2026 ($n=30$) & Original & 34.58 & 49.19 & 53.33 & 3,455.3 & 144 / 240 (60.0) & 481.3 & 1,723.0 \\
+                   & GRPO     & 33.75 & 48.86 & 53.33 & 3,494.8 & 149 / 240 (62.1) & 847.5 & \phantom{0,}989.7 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Complete 8-draw coverage transition IDs and reproducibility specification.}
+\label{tab:ids_config}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{lp{13.8cm}}
+\toprule
+\textbf{Category} & \textbf{Details} \\
+\midrule
+MATH-500 Gained (6) & \texttt{test/geometry/547.json} ($0\to1$), \texttt{test/intermediate\_algebra/2022.json} ($0\to1$), \texttt{582.json} ($0\to4$), \texttt{662.json} ($0\to1$), \texttt{test/prealgebra/1733.json} ($0\to1$), \texttt{1930.json} ($0\to1$). \\
+MATH-500 Lost (6)   & \texttt{test/counting\_and\_probability/731.json} ($1\to0$), \texttt{test/geometry/561.json} ($1\to0$), \texttt{test/intermediate\_algebra/1849.json} ($1\to0$), \texttt{955.json} ($2\to0$), \texttt{test/prealgebra/1003.json} ($1\to0$), \texttt{test/precalculus/768.json} ($1\to0$). \\
+AIME Gained (4)     & \texttt{aime24/74} ($0\to2$), \texttt{aime25/21} ($0\to1$), \texttt{aime25/25} ($0\to2$), \texttt{aime26/2} ($0\to1$). \\
+AIME Lost (4)       & \texttt{aime25/2} ($1\to0$), \texttt{aime25/5} ($1\to0$), \texttt{aime25/27} ($1\to0$), \texttt{aime26/17} ($1\to0$). \\
+\midrule
+Training \& Eval Setup & Model: \texttt{Qwen/Qwen3-4B-Instruct-2507} (rev.\ \texttt{cdbee75f17c0}); LoRA rank~16, $\alpha=32$ on all linear modules; \texttt{verl==0.9.1}, \texttt{vllm==0.24.0}, \texttt{torch==2.11.0+cu130}; 128 DeepScaleR steps, $G=4$, $\text{lr}=3\times10^{-6}$, $\beta_{\mathrm{KL}}=0.001$, $\text{max\_resp}=3,072$ (train) / $4,096$ (eval), $T=0.6$, top-$p=0.95$, eval seed~42; Hardware: AutoDL RTX~4080~SUPER~32GB (peak 23.1~GiB train / 28.4~GiB eval). \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\end{document}
