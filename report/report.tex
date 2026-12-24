@@ -34,15 +34,15 @@
 }
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{1.8pt}
-\setlength{\intextsep}{3.0pt plus 0.6pt minus 0.6pt}
-\setlength{\textfloatsep}{3.6pt plus 0.6pt minus 0.6pt}
-\titlespacing*{\section}{0pt}{4.2pt}{1.3pt}
-\titlespacing*{\subsection}{0pt}{3.2pt}{1.0pt}
+\setlength{\parskip}{1.45pt}
+\setlength{\intextsep}{2.7pt plus 0.5pt minus 0.5pt}
+\setlength{\textfloatsep}{3.3pt plus 0.5pt minus 0.5pt}
+\titlespacing*{\section}{0pt}{3.8pt}{1.1pt}
+\titlespacing*{\subsection}{0pt}{3.0pt}{0.9pt}
 \titleformat{\section}{\small\bfseries}{\thesection}{0.5em}{}
 \titleformat{\subsection}{\footnotesize\bfseries}{\thesubsection}{0.5em}{}
-\renewcommand{\baselinestretch}{0.95}
-\renewcommand{\arraystretch}{1.04}
+\renewcommand{\baselinestretch}{0.932}
+\renewcommand{\arraystretch}{1.03}
 
 \begin{document}
 
@@ -55,7 +55,7 @@
 {\color{rulegray}\hrule height 0.6pt}
 \vspace{3pt}
 
-This report evaluates Group Relative Policy Optimization (GRPO)~\cite{shao2024deepseekmath} on \texttt{Qwen3-4B-Instruct-2507} using a rank-16 LoRA adapter ($\alpha=32$, $\text{lr}=3\times10^{-6}$, $\beta_{\mathrm{KL}}=10^{-3}$) trained for one epoch over 128 DeepScaleR prompts ($G=4$ rollouts/group, 3,072-token cap) and tested with 8 draws ($T=0.6$, top-$p=0.95$, 4,096-token limit) on MATH-500 ($n=500$) and pooled AIME 2024--2026 ($n=90$) against the paired baseline and five independent baseline inference runs. Three conclusions stand out: (1) nearly half of training groups ($46.88\%$) are reward-uniform and contribute zero policy-gradient signal, with all-wrong groups being the slowest and least informative; (2) slight paired $\text{pass@1}$ gains ($+0.30$~pp MATH-500; $+0.42$~pp AIME) sit inside five-run baseline sampling variance, while $\text{pass@8}$ is strictly unchanged ($0.00$~pp) with symmetric flips; and (3) single-draw GRPO reduces generation tokens by $\sim 8\times$ versus 8-draw baseline inference but forfeits $5.95$--$15.70$~pp of accuracy and requires large workloads to amortize training time.
+This report evaluates Group Relative Policy Optimization (GRPO)~\cite{shao2024deepseekmath} on \texttt{Qwen3-4B-Instruct-2507} using a rank-16 LoRA adapter ($\alpha=32$, $\text{lr}=3\times10^{-6}$, $\beta_{\mathrm{KL}}=10^{-3}$) trained for one epoch over 128 DeepScaleR prompts ($G=4$ rollouts/group, 3,072-token cap) and tested with 8 draws ($T=0.6$, top-$p=0.95$, 4,096-token limit) on MATH-500 ($n=500$) and pooled AIME 2024--2026 ($n=90$) against the paired baseline and five independent baseline inference runs. Three conclusions stand out: (1) \textbf{nearly half of training groups ($46.88\%$) are reward-uniform and contribute zero policy-gradient signal}, with all-wrong groups being the slowest and least informative; (2) \textbf{slight paired $\text{pass@1}$ gains ($+0.30$~pp MATH-500; $+0.42$~pp AIME) sit inside five-run baseline sampling variance, while $\text{pass@8}$ is strictly unchanged ($0.00$~pp)} with symmetric flips; and (3) \textbf{single-draw GRPO reduces generation tokens by $\sim 8\times$ versus 8-draw baseline inference but forfeits $5.95$--$15.70$~pp of accuracy} and requires large workloads to amortize training time.
 
 % =========================================================================
 % SECTION 1: Q1
@@ -97,7 +97,7 @@ Table~\ref{tab:train_groups} and Figure~\ref{fig:train_signal} show that \textbf
 \textit{Uniform groups:} at \textit{Step~1} (ID \texttt{dsr-7362}, ref \texttt{881}), all four rollouts solved the logarithmic system ($[1,1,1,1]$, 1,049~tok, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2=0$). At \textit{Step~3} (ID \texttt{dsr-6081}, ref \texttt{1331 and 1728}), all four rollouts hit the 3,072-token cap mid-enumeration ($[0,0,0,0]$, $\mathcal{L}_{\mathrm{pg}}=0$, $\|\nabla\|_2=1.6\times10^{-5}$, $95.7\text{ s}$); Rollout~4 even derived $1728$ before cutoff. Uniform failure also occurs without truncation: at \textit{Step~16} (ID \texttt{dsr-501}, ref \texttt{26.9}), all four finished solutions misattributed the initial 6-gallon fill to fuel burned, yielding $22.6$ or $47.8$ ($[0,0,0,0]$, $\|\nabla\|_2=3.3\times10^{-5}$).
 
 \textbf{Are the hardest questions always most useful for GRPO?}
-No. Under $G=4$ and a 3,072-token cap, the hardest questions frequently collapse into the all-wrong regime ($13.28\%$), where $12/17$ groups ($70.6\%$) have all four rollouts truncated at 3,072 tokens. Such prompts produce $A_i=0$ while incurring the highest compute cost per step ($97.1\text{ s}$ vs.\ $65.3\text{ s}$ for all-correct). GRPO extracts the highest gradient utility per GPU-second from \textit{intermediate-difficulty} prompts whose success probability $p(q)\in(0,1)$ within the token cap maximizes reward variance $p(1-p)$.
+\textbf{No.} Under $G=4$ and a 3,072-token cap, the hardest questions frequently collapse into the all-wrong regime ($13.28\%$), where $12/17$ groups ($70.6\%$) have all four rollouts truncated at 3,072 tokens. \textbf{Such prompts produce $A_i=0$ while incurring the highest compute cost per step ($97.1\text{ s}$ vs.\ $65.3\text{ s}$ for all-correct).} GRPO extracts the highest gradient utility per GPU-second from \textbf{intermediate-difficulty prompts} whose success probability $p(q)\in(0,1)$ within the token cap maximizes reward variance $p(1-p)$.
 
 % =========================================================================
 % SECTION 2: Q2
@@ -116,7 +116,7 @@ Table~\ref{tab:eval_summary} and Figure~\ref{fig:eval_tradeoff}(a--b) report unb
 \toprule
 \textbf{Benchmark} & \textbf{Metric} & \textbf{Orig (s=42)} & \textbf{GRPO (s=42)} & \textbf{$\Delta$ (pp)} & \textbf{Orig 5-Run Mean $\pm$ SD} & \textbf{Orig 5-Run Range} & \textbf{8-Draw Coverage Transitions} \\
 \midrule
-MATH-500 & pass@1 & 87.15 & 87.45 & $+0.30$ & $87.40 \pm 0.25$ & $[87.15,\, 87.80]$ & Retained: 461 (35$\uparrow$, 394=, 32$\downarrow$) \\
+MATH-500 & pass@1 & 87.15 & 87.45 & $+0.30$ & $87.39 \pm 0.25$ & $[87.15,\, 87.80]$ & Retained: 461 (35$\uparrow$, 394=, 32$\downarrow$) \\
 ($n=500$) & pass@4 & 91.94 & 92.32 & $+0.38$ & $92.32 \pm 0.36$ & $[91.94,\, 92.80]$ & \textbf{Gained: 6} \;\textbar\; \textbf{Lost: 6} \\
          & pass@8 & 93.40 & 93.40 & $\phantom{+}0.00$ & $93.76 \pm 0.41$ & $[93.40,\, 94.20]$ & Neither: 27 \; (net $\Delta = 0$) \\
 \midrule
@@ -135,16 +135,16 @@ Pooled AIME & pass@1 & 29.44 & 29.86 & $+0.42$ & $30.50 \pm 0.75$ & $[29.44,\, 3
 \end{figure}
 
 \textbf{Paired differences vs.\ sampling and training variability.}
-Against paired \texttt{original} (seed~42), \texttt{grpo} shows modest gains at $\text{pass@1}$ ($+0.30$~pp MATH-500, $+0.42$~pp AIME) and $\text{pass@4}$ ($+0.38$~pp, $+0.48$~pp) with zero net change at $\text{pass@8}$ ($0.00$~pp). However, seed~42 sits at the low end of the five untrained baseline runs on both datasets; every \texttt{grpo} score falls strictly inside the five-run \texttt{original} min--max range and near or below the untrained mean (AIME \texttt{grpo} $\text{pass@1}=29.86\%$ vs.\ five-run mean $30.50\pm0.75\%$). Coverage turnover is perfectly balanced (\textbf{6 gained vs.\ 6 lost} on MATH-500; \textbf{4 gained vs.\ 4 lost} on AIME), and draw-count shifts among retained questions are nearly symmetric (Appendix Figure~\ref{fig:appendix_shifts}(a)). Crucially, the five baseline runs measure only \textit{inference sampling variability} for a fixed checkpoint; estimating \textit{training run-to-run variability} requires repeating independent GRPO training runs across multiple random seeds.
+Against paired \texttt{original} (seed~42), \texttt{grpo} shows modest gains at $\text{pass@1}$ ($+0.30$~pp MATH-500, $+0.42$~pp AIME) and $\text{pass@4}$ ($+0.38$~pp, $+0.48$~pp) with \textbf{zero net change at $\text{pass@8}$ ($0.00$~pp)}. However, seed~42 sits at the low end of the five untrained baseline runs on both datasets; \textbf{every \texttt{grpo} score falls strictly inside the five-run \texttt{original} min--max range} and near or below the untrained mean (AIME \texttt{grpo} $\text{pass@1}=29.86\%$ vs.\ five-run mean $30.50\pm0.75\%$). Coverage turnover is perfectly balanced (\textbf{6 gained vs.\ 6 lost} on MATH-500; \textbf{4 gained vs.\ 4 lost} on AIME), and draw-count shifts among retained questions are nearly symmetric (Appendix Figure~\ref{fig:appendix_shifts}(a)). Crucially, the five baseline runs measure only \textit{inference sampling variability} for a fixed checkpoint; \textbf{estimating training run-to-run variability requires repeating independent GRPO training runs across multiple random seeds}.
 
 \textbf{Solution-step audit of flipped questions.}
-Inspecting trajectories before crediting improved reasoning shows that apparent coverage flips stem primarily from truncation boundaries and stochastic draw variance (full excerpts in Appendix Figure~\ref{fig:app_cases}):
+Inspecting trajectories before crediting improved reasoning shows that \textbf{apparent coverage flips stem primarily from 4,096-token truncation boundaries and stochastic draw variance rather than newly acquired capability} (full excerpts in Appendix Figure~\ref{fig:app_cases}):
 (1) On AIME gained item \texttt{aime24/74} (ref \texttt{480}; \texttt{original} $0/8 \to$ \texttt{grpo} $2/8$), \texttt{original} \texttt{draw=4} (4,096~tok, truncated) already derived the exact limit $BD^2=\frac{44}{5}x^2-96 \to 576-96=480$ lines before boxing \texttt{480}, whereas \texttt{grpo} \texttt{draw=4} (3,833~tok, stopped) finished the same derivation slightly earlier. Meanwhile, \texttt{grpo} \texttt{draw=7} was marked correct despite flawed reasoning: it misstated $BD^2\equiv 480$ as constant for all rhombi, emitted \texttt{\textbackslash boxed\{480\}} mid-trace, and looped until truncation. Untrained seeds \texttt{original-43} and \texttt{46} already solved \texttt{aime24/74} ($1/8$ each).
 (2) On MATH-500's largest gained item \texttt{test/intermediate\_algebra/582.json} (ref \texttt{850}; $0/8 \to 4/8$), all 8 \texttt{original} draws truncated at 4,096~tok---with \texttt{draw=1} already proving the symmetric cosine cancellation $\sum_{k=0}^4 \cos\frac{(2k+1)\pi}{10}=0$ just before cutoff---while \texttt{grpo} \texttt{draw=1} finished the identical sum in 3,643~tok; all four other untrained seeds (\texttt{original-43}--\texttt{46}) solved this problem ($1\text{--}3/8$).
 (3) On MATH-500 lost item \texttt{test/intermediate\_algebra/955.json} (ref \texttt{17}; $2/8 \to 0/8$), both passing \texttt{original} draws (\texttt{draw=1, 3}) actually truncated at 4,096~tok after recalling $8x^2-8x+1$ and boxing \texttt{17} mid-proof.
 
 \textbf{Relation to Yue et al.~\cite{yue2025does}.}
-Yue et al.~\cite{yue2025does} observe that RLVR mostly concentrates probability mass onto already reachable reasoning paths---raising small-$k$ $\text{pass@k}$ without expanding the base model's large-$k$ frontier. Within this experiment's scope (128 prompts, 1 epoch yielding only 68 effective gradient steps, $k=8$ draws, and a 4,096-token cap where $67.6\%$--$68.5\%$ of AIME rollouts truncate; Appendix Figure~\ref{fig:appendix_shifts}(b)), the zero $\text{pass@8}$ shift and base-solvable ``gained'' cases are fully consistent with boundary preservation. Because the single-epoch budget is too brief to lift $\text{pass@1}$ cleanly above baseline noise, more pronounced small-$k$ sharpening may still require multi-epoch training, larger $G$, or higher output budgets.
+Yue et al.~\cite{yue2025does} observe that RLVR mostly concentrates probability mass onto already reachable reasoning paths---raising small-$k$ $\text{pass@k}$ without expanding the base model's large-$k$ frontier. Within this experiment's scope (128 prompts, 1 epoch yielding only 68 effective gradient steps, $k=8$ draws, and a 4,096-token cap where $67.6\%$--$68.5\%$ of AIME rollouts truncate; Appendix Figure~\ref{fig:appendix_shifts}(b)), \textbf{the zero $\text{pass@8}$ shift and base-solvable ``gained'' cases are fully consistent with boundary preservation}. Because the single-epoch budget is too brief to lift $\text{pass@1}$ cleanly above baseline noise, more pronounced small-$k$ sharpening may still require multi-epoch training, larger $G$, or higher output budgets.
 
 % =========================================================================
 % SECTION 3: Q3
@@ -173,7 +173,7 @@ Pooled AIME ($n=90$) & \texttt{original\_k8} (pass@8) & \textbf{45.56} & 2,537,4
 \end{table}
 
 \textbf{Small vs.\ large workloads.}
-In Figure~\ref{fig:eval_tradeoff}(c), for \textit{small workloads} (tens to hundreds of prompts), the $3.04\text{ h}$ upfront training cost cannot be amortized, so \texttt{original\_k8} is both faster overall and markedly more accurate ($+5.95$~pp MATH-500, $+15.70$~pp AIME). Total compute crosses over at $N\approx 3,493$ questions on MATH-500 ($\approx 2,056$ on matched hardware) and $N\approx 803$ on AIME ($\approx 433$ on matched hardware), beyond which \texttt{grpo\_k1} saves $\sim 8\times$ per-query tokens, latency, and KV-cache footprint. Crucially, this crossover compares \textit{unequal quality}: brief single-epoch GRPO did not compress $k=8$ performance into $k=1$, so high-accuracy or low-volume tasks favor multi-draw test-time scaling, whereas latency-constrained, high-volume services favor $k=1$ (or small $k$).
+In Figure~\ref{fig:eval_tradeoff}(c), \textbf{for small workloads (tens to hundreds of prompts), \texttt{original\_k8} dominates on both total time and accuracy} ($+5.95$~pp MATH-500, $+15.70$~pp AIME) because $3.04\text{ h}$ of training cannot be amortized. Total compute crosses over at \textbf{$N\approx 3,493$ questions on MATH-500} ($\approx 2,056$ on matched hardware) and \textbf{$N\approx 803$ on AIME} ($\approx 433$ on matched hardware), beyond which \texttt{grpo\_k1} saves $\sim 8\times$ per-query tokens, latency, and KV-cache footprint. Crucially, this crossover compares \textit{unequal quality}: \textbf{brief single-epoch GRPO did not compress $k=8$ accuracy into $k=1$}, so accuracy-critical or low-volume tasks favor multi-draw test-time scaling, whereas latency-constrained, high-volume services favor $k=1$ (or small $k$).
 
 \textbf{Reference-free response selection.}
 Since $\text{pass@8}$ is an oracle upper bound requiring reference answers, deploying multi-draw sampling ($k>1$) without labels requires an automated selector: (1) \textbf{Majority voting / self-consistency}, canonicalizing final answers (e.g., via symbolic equivalence) and choosing the modal or log-probability-weighted consensus; (2) \textbf{Verifier reranking}, scoring full solutions with an Outcome Reward Model (ORM) or step-level Process Reward Model (PRM) for best-of-$k$ selection or PRM-weighted voting; and (3) \textbf{Self-verification and tool checking}, prompting the model to critique candidate derivations or executing Python/SymPy checks to filter algebraically inconsistent traces.

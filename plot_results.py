@@ -24,12 +24,10 @@ FIG_DIR = ROOT / "figures"
 # Consistent academic palette
 NAVY = "#1E3A8A"
 BLUE = "#2563EB"
-TEAL = "#0F766E"
 GREEN = "#15803D"
 RED = "#B91C1C"
 AMBER = "#D97706"
 SLATE = "#475569"
-LIGHT_GRAY = "#E2E8F0"
 
 
 def configure_style() -> None:
@@ -196,7 +194,6 @@ def make_training_signal_figure(
     )
 
     # Panel (b): Per-step actor grad_norm colored by group type
-    max_gn = max(log_metrics[s]["actor/grad_norm"] for s in steps_by_cat["mixed"])
     for cat, color, lbl in [
         ("mixed", BLUE, "Mixed (n=68, mean=0.120)"),
         ("all_correct", GREEN, "All-Correct (n=43, mean=4e-5)"),
@@ -210,33 +207,40 @@ def make_training_signal_figure(
         else:
             ax2.scatter(st, gn, color=color, s=10, marker="s", zorder=3, alpha=0.85, label=lbl)
 
-    # Annotate inspected steps cleanly with white halo
+    # Annotate inspected steps cleanly with zero overlap
     ax2.annotate(
         "Step 4 (dsr-7181)\n[1,1,0,0]",
         xy=(4, log_metrics[4]["actor/grad_norm"]),
-        xytext=(7, 0.365),
+        xytext=(7, 0.385),
         fontsize=6.2,
         color=NAVY,
-        bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": "none", "alpha": 0.88},
+        bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": "none", "alpha": 0.90},
         arrowprops={"arrowstyle": "->", "color": NAVY, "lw": 0.7},
     )
     ax2.annotate(
         "Step 1 (all-correct)\n& Step 3 (all-wrong)",
-        xy=(3, 0.006),
-        xytext=(14, 0.195),
+        xy=(3, 0.008),
+        xytext=(12, 0.205),
         fontsize=6.0,
         color=RED,
-        bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": "none", "alpha": 0.88},
+        bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": "none", "alpha": 0.92},
         arrowprops={"arrowstyle": "->", "color": RED, "lw": 0.7},
     )
 
     ax2.set_xlabel("GRPO Training Step (1–128)")
     ax2.set_ylabel("Actor Gradient Norm")
     ax2.set_xlim(-2, 131)
-    ax2.set_ylim(-0.02, max(0.46, max_gn * 1.24))
+    ax2.set_ylim(-0.02, 0.52)
     ax2.grid(True, linestyle="--")
     ax2.set_title("(b) Policy Gradient Signal per Step")
-    ax2.legend(loc="upper right", frameon=True, framealpha=0.94, fontsize=6.2)
+    ax2.legend(
+        loc="upper right",
+        frameon=True,
+        framealpha=0.95,
+        fontsize=6.1,
+        borderpad=0.35,
+        labelspacing=0.25,
+    )
 
     fig.tight_layout(w_pad=1.4)
     fig.savefig(out_path, bbox_inches="tight")
@@ -358,7 +362,7 @@ def make_eval_tradeoff_figure(analysis: dict, out_path: Path) -> None:
 
 
 def make_appendix_figure(run_dir: Path, out_path: Path) -> None:
-    """Appendix Figure: Per-question correct-draw shift distribution & AIME per-year pass@k."""
+    """Appendix Figure: Per-question draw-count shifts and 4,096-token truncation rates."""
     def load_counts(arm: str):
         by_bm: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         trunc: dict[str, list[int]] = defaultdict(lambda: [0, 0])
