@@ -184,7 +184,7 @@ Since $\text{pass@8}$ is an oracle upper bound requiring reference answers, depl
 \section{Implementation Challenges and Group Contributions}
 \textbf{Difficulties and resolutions.} Three main challenges were addressed: (1) reproducing the pinned \texttt{verl}/\texttt{vLLM}/\texttt{torch+cu130} stack and 4B weights on a rented 32~GB RTX~4080~SUPER required mirroring lockfile URLs while preserving original SHA-256 package hashes and verifying exact weight parity with the pinned HuggingFace revision; (2) cross-GPU timing differences between the classroom RTX~5090~D~v2 baseline and cloud RTX~4080~SUPER GRPO run were handled by reporting hardware-agnostic token ratios alongside measured and throughput-normalized times; and (3) avoiding over-attribution of truncation noise required direct trajectory inspection and verifying that \texttt{verl}'s logged \texttt{clip\_ratio} differed from true 3,072-token cap hits.
 
-\textbf{Group contributions.} Lu Wang implemented \texttt{exercises.py}, provisioned the GPU environment, executed GRPO training/evaluation, and performed statistical and trajectory analyses; Xinyu Xie verified numerical outputs, synthesized the literature comparison, and drafted and finalized the report.
+\textbf{Group contributions.} Lu Wang implemented \texttt{exercises.py}, executed GRPO training/evaluation, and participated in discussions related to the results; Xinyu Xie performed statistical and trajectory analyses, and drafted and finalized the report.
 
 % =========================================================================
 % REFERENCES & APPENDIX (STRICTLY <= 2 PAGES)
